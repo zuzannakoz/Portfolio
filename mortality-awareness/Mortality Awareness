@@ -3,9 +3,6 @@ title: "Mortality Awareness"
 output: html_document
 date: "2026-02-08"
 ---
-```{r setup, include=FALSE}
-knitr::opts_knit$set(root.dir = '~/Desktop')
-```
 
 ```{r Libraries}
 update.packages("Rcpp")
