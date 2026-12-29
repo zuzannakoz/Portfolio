@@ -1,0 +1,385 @@
+---
+title: "Mortality Awareness"
+output: html_document
+date: "2026-02-08"
+---
+```{r setup, include=FALSE}
+knitr::opts_knit$set(root.dir = '~/Desktop')
+```
+
+```{r Libraries}
+update.packages("Rcpp")
+if(!require(readxl)){ 
+  install.packages("readxl"); 
+  library(readxl) }
+if(!require(openxlsx)) { 
+  install.packages("openxlsx"); 
+  library(openxlsx) }
+if(!require(MASS)) { 
+  install.packages("MASS"); 
+  library(MASS) }
+if(!require(coda)) { 
+  install.packages("coda"); 
+  library(coda) }
+if(!require(MCMCpack)) { 
+  install.packages("MCMCpack"); 
+  library(MCMCpack) }
+if(!require(mvtnorm)) { 
+  install.packages("mvtnorm"); 
+  library(mvtnorm) }
+if(!require(dplyr)) { 
+  install.packages("dplyr"); 
+  library(dplyr) }
+if(!require(coda)){
+  install.packages('coda')
+  library(coda) }
+
+```
+
+
+```{r Load data}
+df <- read.xlsx("C:/Users/Admin/Desktop/Mortality Awareness.xlsx", sheet=1, startRow = 1, colNames = TRUE, rowNames = FALSE,
+                  detectDates = FALSE)
+data_full <- df %>%
+  mutate(
+    HO = recode(HO,
+    "Hedonic Actication" = 1,
+    "Eudaimonic Activation" = 0
+    ),
+    MA = recode(MA,
+      "Mortality Salience Group" = 1,
+      "Toothache Salience Group" = 0
+    ),
+    Gender = recode(Gender, 
+                    "Female" = 0, 
+                    "Male" = 1),
+    EOS = recode(EOS, 
+                 "Strongly Disagree" = 1, 
+                 "Somewhat Disagree" = 3, 
+                 "Neutral" = 4, 
+                 "Somewhat Agree" = 5, 
+                 "Agree" = 6, 
+                 "Strongly Agree" = 7),
+    HOS = recode(HOS, 
+                 "Strongly Agree" = 7, 
+                 "Agree" = 6, 
+                 "Somewhat Agree" = 5, 
+                 "Neutral" = 4, 
+                 "Somewhat Disagree" = 3, 
+                 "Disagree" = 2),
+    UP = recode(UP, 
+                "None at all" = 1, 
+                "A little" = 2, 
+                "Moderate amount" = 3, 
+                "Quite a lot" = 4, 
+                "Very much" = 5),
+    Fear = recode(Fear, 
+                  "None at all" = 1, 
+                  "A little" = 2, 
+                  "Moderate amount" = 3, 
+                  "Quite a lot" = 4, 
+                  "Very much" = 5),
+    NDP = recode(NDP, 
+                 "None at all" = 1, 
+                 "A little" = 2, 
+                 "Moderate amount" = 3, 
+                 "Quite a lot" = 4, 
+                 "Very much" = 5),
+    CE = as.numeric(gsub("/15", "", CE))
+  )
+data_full$HO_MA=data_full$HO*data_full$MA
+data_full$MA_TP=data_full$MA*data_full$TP
+model_data=data_full[,c(1,2,13,10,14,11,12)]
+head(model_data)
+```
+```{r Visualization}
+sort=model_data[order(model_data$CE),]
+for(i in 1:ncol(sort)){
+  barplot(sort[,i],
+          main=c(colnames(sort)[i], "- CE"),
+          ylab=colnames(sort)[i],
+          col="#CEC0B6",
+          border=NA)
+}
+for(i in 1:(ncol(model_data)-1)){
+  plot(x=jitter(model_data[,i], amount=0.1), y=jitter(model_data$CE,amount=0.1),
+       main= c(colnames(sort)[i], "- CE"),
+       xlab=colnames(sort)[i],
+       ylab="CE",
+       pch=19,
+       col="#CEC0B6")
+  abline(lm(CE~model_data[,i],data=model_data),col="#504136",lwd=2)  
+}
+```
+
+```{r Variables, matrices, hyperparameters}
+y=model_data[,"CE"]
+X=as.matrix(cbind(1,select(model_data,-CE)))
+colnames(X)[1]="const"
+T=nrow(model_data)
+k=ncol(X)
+
+M <- 20000 #number of burn-in cycles: M
+N <- 100000 #number of main cycles: N
+
+m_samples=matrix(0,ncol=k+1,nrow=M+N)
+
+beta_0 <- matrix(0, nrow=k, ncol=1) 
+tau_0=1
+
+a <- matrix(0, nrow=k, ncol=1) 
+C <-  diag(0.0001, nrow=k, ncol=k)  
+
+s0 <- 0.001
+n0 <- 0.001
+
+S_beta=t(y-X%*%beta_0)%*%(y-X%*%beta_0)
+beta_hat=solve(t(X)%*%X)%*%t(X)%*%y
+n_post= n0+T
+s_post=s0+S_beta
+C_post=C+tau_0*t(X)%*%X
+a_post=solve(C_post)%*%(C%*%a+tau_0*t(X)%*%X%*%beta_hat)
+```
+
+```{r Gibbs algorithm}
+for(i in 1:(M+N)){
+  tau=rgamma(1,shape=n_post/2,rate=s_post/2)
+  C_post=C+tau*t(X)%*%X
+  a_post=solve(C_post)%*%(C%*%a+tau*t(X)%*%X%*%beta_hat)
+  beta=t(rmvnorm(1,mean=a_post, sigma=solve(C_post)))
+  S_beta=t(y-X%*%beta)%*%(y-X%*%beta)
+  s_post=s0+S_beta
+  m_samples[i,]=cbind(t(beta),tau)
+}
+dim(m_samples)
+head(m_samples)
+```
+```{r Algorithm using MCMC function}
+posterior <- MCMCregress(CE~.,
+              data=model_data, burnin=M, mcmc=N,
+              beta.start=beta_0, 
+              b0=a, B0=C, c0=s0, d0=n0,
+              marginal.likelihood = c("none"))
+
+posterior[,k+1] <- 1/posterior[,k+1]
+colnames(posterior)[k+1] <- c("tau")
+
+apply(posterior, 2, mean)
+apply(posterior, 2, sd)
+```
+
+```{r Posterior characteristics}
+draws=m_samples[(M+1):(M+N),]
+colnames(draws)=c(colnames(X),"tau")
+hpd_inter=HPDinterval(as.mcmc(draws), prob=.95)
+summary_stats=data.frame(
+  mean_post=colMeans(draws),
+  mean_prior=c(a,((n0/2)/(s0/2))),
+  sd_post=apply(draws,2,sd),
+  sd_prior=c(sqrt(diag(solve(C))),sqrt((n0/2)/(s0/2)^2)),
+  median_post=apply(draws,2,median),
+  median_prior=c(a,NA),
+  mode_post=apply(draws,2,function(x) density(x)$x[which.max(density(x)$y)]),
+  mode_prior=c(a,NA),
+  quant_025=apply(draws,2,quantile,probs=0.025),
+  quant_975=apply(draws,2,quantile,probs=0.975),
+  hpd_upper=hpd_inter[,"upper"],
+  hpd_lower=hpd_inter[,"lower"]
+)
+print(summary_stats)
+write.xlsx(summary_stats, "Posterior characteristics.xlsx")
+
+for(i in 1:(k+1)){
+histogram <- hist(draws[,i], probability=TRUE, main=c("Histogram",colnames(draws)[i]), col="#CEC0B6")
+  if (i <= k) {
+    lines(x = histogram$mids, y=dnorm(x=histogram$mids, mean=a[i,1], sd=((solve(C))[i,i])^0.5), col="#504136", lwd=2)
+  } else{
+    lines(x = histogram$mids, y=dgamma(x=histogram$mids, shape=n0/2, rate=s0/2), col="#504136", lwd=2)
+  }
+}
+```
+```{r Model comparison}
+M0=lm(CE~HO+MA+HO_MA+TP+MA_TP+SLE,data = model_data)
+M1=lm(CE~MA+HO_MA+TP+MA_TP+SLE,data = model_data)
+M2=lm(CE~HO+HO_MA+TP+MA_TP+SLE,data = model_data)
+M3=lm(CE~HO+MA+TP+MA_TP+SLE,data = model_data)
+M4=lm(CE~HO+MA+HO_MA+MA_TP+SLE,data = model_data)
+M5=lm(CE~HO+MA+HO_MA+TP+SLE,data = model_data)
+M6=lm(CE~HO+MA+HO_MA+TP+MA_TP,data = model_data)
+model=list(formula(M0),
+       formula(M1),
+       formula(M2),
+       formula(M3),
+       formula(M4),
+       formula(M5),
+       formula(M6))
+
+log_ml=numeric(7)
+for(i in 1:7){
+  if(i==1){
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a, B0=C, c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  } else{
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a[-i,], B0=C[-i,-i], c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  }
+}
+marg_lik=exp(log_ml)
+```
+```{r Round two}
+M0=lm(CE~HO+MA+HO_MA+TP+MA_TP,data = model_data)
+M1=lm(CE~MA+HO_MA+TP+MA_TP,data = model_data)
+M2=lm(CE~HO+HO_MA+TP+MA_TP,data = model_data)
+M3=lm(CE~HO+MA+TP+MA_TP,data = model_data)
+M4=lm(CE~HO+MA+HO_MA+MA_TP,data = model_data)
+M5=lm(CE~HO+MA+HO_MA+TP,data = model_data)
+model=list(formula(M0),
+       formula(M1),
+       formula(M2),
+       formula(M3),
+       formula(M4),
+       formula(M5))
+
+a=as.matrix(a[-7,,drop=F])
+C=C[-7,-7]
+log_ml=numeric(6)
+for(i in 1:6){
+  if(i==1){
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a, B0=C, c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  } else{
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a[-i,,drop=F], B0=C[-i,-i], c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  }
+}
+marg_lik=exp(log_ml)
+```
+```{r Round three}
+M0=lm(CE~HO+MA+HO_MA+MA_TP,data = model_data)
+M1=lm(CE~MA+HO_MA+MA_TP,data = model_data)
+M2=lm(CE~HO+HO_MA+MA_TP,data = model_data)
+M3=lm(CE~HO+MA+MA_TP,data = model_data)
+M4=lm(CE~HO+MA+HO_MA,data = model_data)
+model=list(formula(M0),
+       formula(M1),
+       formula(M2),
+       formula(M3),
+       formula(M4))
+
+a=as.matrix(a[-5,,drop=F])
+C=C[-5,-5]
+log_ml=numeric(5)
+for(i in 1:5){
+  if(i==1){
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a, B0=C, c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  } else{
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a[-i,,drop=F], B0=C[-i,-i], c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  }
+}
+marg_lik=exp(log_ml)
+```
+```{r Round four}
+M0=lm(CE~HO+MA+HO_MA,data = model_data)
+M1=lm(CE~MA+HO_MA,data = model_data)
+M2=lm(CE~HO+HO_MA,data = model_data)
+M3=lm(CE~HO+MA,data = model_data)
+model=list(formula(M0),
+       formula(M1),
+       formula(M2),
+       formula(M3))
+
+a=as.matrix(a[-5,,drop=F])
+C=C[-5,-5]
+log_ml=numeric(4)
+for(i in 1:4){
+  if(i==1){
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a, B0=C, c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  } else{
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a[-i,,drop=F], B0=C[-i,-i], c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  }
+}
+marg_lik=exp(log_ml)
+```
+```{r Round five}
+M0=lm(CE~MA+HO_MA,data = model_data)
+M1=lm(CE~HO_MA,data = model_data)
+M2=lm(CE~MA,data = model_data)
+model=list(formula(M0),
+       formula(M1),
+       formula(M2))
+
+a=as.matrix(a[-2,,drop=F])
+C=C[-2,-2]
+log_ml=numeric(3)
+for(i in 1:3){
+  if(i==1){
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a, B0=C, c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  } else{
+    mcmc=MCMCregress(model[[i]],
+              data=model_data, burnin=M, mcmc=N,
+              b0=a[-i,,drop=F], B0=C[-i,-i], c0=s0, d0=n0,
+                      marginal.likelihood = "Chib95")
+    log_ml[i]=attr(mcmc, "logmarglike")
+    print(log_ml)
+  }
+}
+marg_lik=exp(log_ml)
+```
+```{r Interaction plot}
+summary_stats$mean_post
+start      <-  7.37  
+effect_MA   <- 4.25   
+effect_HO   <- 0.14  
+interaction <- -3.94  
+
+y_eud <- c(start, start + effect_MA)
+y_hed <- c(start + effect_HO, start + effect_HO + effect_MA + interaction)
+results <- cbind(y_eud, y_hed)
+par(bg="#FBF9F6")
+matplot(results, type = "l", lty = 1:2, lwd = 3, col = c("#504136", "#CEC0B6"),
+        xaxt = "n", ylab = "Effort (CE)", main = "Interaction in the study")
+axis(1, at = 1:2, labels = c("Control", "Death (MA)"))
+legend("topleft", legend = c("Eudaimonia", "Hedonism"), 
+       col = c("#504136", "#CEC0B6"), lty = 1:2, lwd = 3, bty = "n")
+```
