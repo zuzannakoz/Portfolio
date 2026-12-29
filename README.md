@@ -8,7 +8,7 @@ mainly in R.
 | Project | Topic | Methods | Tools |
 |---|---|---|---|
 | [Mortality Awareness](./mortality-awareness) | Mortality salience and effort | Bayesian regression, Gibbs sampling, model comparison | R |
-| [Attention Detection](./attention-clustering) | Grouping observations from attention detection data | PCA, hierarchical clustering, k-means, decision trees | R |
+| [Attention Detection](./attention-clustering) | Grouping observations from attention detection data | PCA, hierarchical clustering, k-means, decision trees | R/Python |
 | [Project 3](./project-3) | ... | ... | ... |
 
 ## Skills
