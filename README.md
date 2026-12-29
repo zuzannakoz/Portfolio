@@ -18,4 +18,4 @@ mainly in R.
 - Reporting with R Markdown
 
 ## Contact
-[Zuzanna Kozioł] · [www.linkedin.com/in/zuzannakoziol] · [zuzannakoziol4@gmail.com]
+Jan Kowalski · [LinkedIn](www.linkedin.com/in/zuzannakoziol) · [email](mailto:zuzannakoziol4@gmail.com)
