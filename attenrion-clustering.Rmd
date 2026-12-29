@@ -1,0 +1,449 @@
+---
+title: "Attention Detection: PCA and Cluster Analysis"
+output: html_document
+date: "2025-12-21"
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r Libraries}
+if(!require(MASS)){
+  install.packages('MASS')
+  library(MASS)
+}
+
+if(!require(mvtnorm)){
+  install.packages('mvtnorm')
+  library(mvtnorm)
+}
+
+if(!require(dplyr)){
+  install.packages('dplyr')
+  library(dplyr)
+}
+if(!require(HDclassif)){
+  install.packages('HDclassif')
+  library(HDclassif)
+}
+if(!require(MVN)){
+  install.packages('MVN')
+  library(MVN)
+}
+if(!require(mlbench)){
+  install.packages('mlbench')
+  library(mlbench)
+}
+if(!require(heplots)){
+  install.packages('heplots')
+  library(heplots)
+}
+if(!require(class)){
+  install.packages('class')
+  library(class)
+}
+if(!require(caret)){
+  install.packages('caret')
+  library(caret)
+}
+if(!require(tidyverse)){
+  install.packages('tidyverse')
+  library(tidyverse)
+}
+if(!require(klaR)){
+  install.packages('klaR')
+  library(klaR)
+}
+if(!require(ggplot2)){
+  install.packages('ggplot2')
+  library(ggplot2)
+}
+if(!require(readxl)){
+  install.packages('readxl')
+  library(readxl)
+}
+if(!require(corrplot)){
+  install.packages('corrplot')
+  library(corrplot)
+}
+if(!require(factoextra)){
+  install.packages('factoextra')
+  library(factoextra)
+}
+if(!require(cluster)){
+  install.packages('cluster')
+  library(cluster)
+}
+if(!require(fpc)){
+  install.packages('fpc')
+  library(fpc)
+}
+if(!require(tidyr)){
+  install.packages('tidyr')
+  library(tidyr)
+}
+if(!require(rpart)){
+  install.packages('rpart')
+  library(rpart)
+}
+if(!require(rpart.plot)){
+  install.packages('rpart.plot')
+  library(rpart.plot)
+}
+if(!require(NbClust)){
+  install.packages('NbClust')
+  library(NbClust)
+}
+if(!require(gridExtra)){
+  install.packages('gridExtra')
+  library(gridExtra)
+}
+if(!require(plotly)){
+  install.packages('plotly')
+  library(plotly)
+}
+if(!require(ranger)){
+  install.packages('ranger')
+  library(ranger)
+}
+if(!require(visNetwork)){
+  install.packages('visNetwork')
+  library(visNetwork)
+}
+if(!require(sparkline)){
+  install.packages('sparkline')
+  library(sparkline)
+}
+```
+
+```{r Load data}
+attention=read_excel("C:/Users/Admin/Desktop/attention_detection_dataset_v1 (1).xlsx")
+attention = na.omit(attention)
+attention$pose=ifelse(attention$pose=="forward",1,ifelse(attention$pose=="right",2,ifelse(attention$pose=="down",3,4)))
+attention$label=as.factor(ifelse(attention$label==1,"Inattentive","Attentive"))
+attention=attention[,-(12:16)]
+str(attention)   
+dim(attention)
+summary(attention)
+attach(attention)
+table(attention$label)
+col=c("#153674","#768BE4","#A8B6D8","#BEA388","#947150","#574832")
+pairs(attention[,c(2,3,4,5,6,9,10)],col=col[c(1,4)],pch=19, lower.panel = NULL)
+par(xpd = TRUE)  
+legend("bottomleft", fill = col[c(1,4)], legend = levels(attention$label))
+attention=attention[,-12]
+```
+
+```{r Principal component analysis}
+ab=colorRampPalette(c(col[1],"white",col[6]))(200)
+corrplot(cor(attention),method = "number", type="upper",col=ab,tl.col="black")
+str(attention)
+attention_pca=attention[,-c(1,6,7,8,11)]
+
+# Rule 1: Eigenvalues
+eigen(cor(attention_pca))
+
+# Rule 2: Cumulative explained variance
+cumsum(eigen(cor(attention_pca))$values) / ncol(attention_pca)
+
+# Rule 3: Scree plot
+plot(eigen(cor(attention_pca))$values, type = "b", xlab = "Component", ylab = "Eigenvalue", main = "Scree plot")
+
+pca <- prcomp(attention_pca, scale. = TRUE)
+summary(pca)
+round(pca$rotation, 3)
+
+attention$pca1 <- pca$x[, 1]
+attention$pca2 <- pca$x[, 2]
+attention$pca3 <- pca$x[, 3]
+
+View(attention)
+```
+
+```{r Data for cluster analysis}
+attention_cl=attention[,c(1,6,7,8,11,12,13,14)]
+View(attention_cl)
+attention_cl$pose=ifelse(attention_cl$pose==1,1,0)
+
+norm_stimulant = function(x) {
+  return((x - min(x, na.rm = TRUE)) / (max(x, na.rm = TRUE) - min(x, na.rm = TRUE)))
+}
+
+norm_destimulant = function(x) {
+  return((max(x, na.rm = TRUE) - x) / (max(x, na.rm = TRUE) - min(x, na.rm = TRUE)))
+}
+
+norm_nominant = function(x, c0) {
+  min_x = min(x, na.rm = TRUE)
+  max_x = max(x, na.rm = TRUE)
+  
+
+  result = ifelse(x < c0,
+                  (x - min_x) / (c0 - min_x),      
+                  ifelse(x > c0,
+                         (x - max_x) / (c0 - max_x), 
+                         1))                         
+  return(result)
+}
+
+attention_cl$no_of_face=norm_nominant(attention_cl$no_of_face,c0=1)
+attention_cl$face_con=norm_stimulant(attention_cl$face_con)
+attention_cl$no_of_hand=norm_stimulant(attention_cl$no_of_hand)
+attention_cl$pose=norm_stimulant(attention_cl$pose)
+attention_cl$phone=norm_destimulant(attention_cl$phone)
+attention_cl$pca1=norm_destimulant(attention_cl$pca1)
+attention_cl$pca2=norm_nominant(attention_cl$pca2,c0=0)
+attention_cl$pca3=norm_nominant(attention_cl$pca3,c0=0)
+
+View(attention_cl)
+par(mfrow=c(1,1))
+corrplot(cor(attention_cl),method = "number", type="upper",col=ab,tl.col="black")
+```
+
+```{r Optimal number of clusters - hierarchical method}
+set.seed(123)
+sample=attention_cl[sample(nrow(attention_cl),1000),] # computed on a sample because the full data takes too long
+
+# Elbow Method
+p1 <- fviz_nbclust(sample, hcut, method = "wss") + 
+  ggtitle("Elbow Method")
+
+# Silhouette Method
+p2 <- fviz_nbclust(sample, hcut, method = "silhouette") + 
+  ggtitle("Silhouette Method")
+
+# Gap Statistic 
+gap_stat <- clusGap(sample, FUN =hcut, K.max = 10, B = 100)
+gap_df <- as.data.frame(gap_stat$Tab)
+gap_df$k <- 1:nrow(gap_df)
+
+# Finding the optimal k
+best_k_max_gap <- which.max(gap_df$gap)  # maximum Gap
+k_se_candidates <- which(gap_df$gap >= c(gap_df$gap[-1] - gap_df$SE.sim[-1], NA))
+if (length(k_se_candidates) > 0) {
+  best_k_se <- min(k_se_candidates)
+} else {
+  best_k_se <- NA 
+  warning("No k found for the 1-SE rule (Gap keeps increasing)")
+}
+
+cat("Optimal k (max Gap) =", best_k_max_gap, "\n")
+cat("Optimal k (SE rule) =", best_k_se, "\n")
+p3 <- ggplot(gap_df, aes(x = k, y = gap)) +
+  geom_line(color = "steelblue") +
+  geom_point(size = 3, color = "steelblue") +
+  geom_errorbar(aes(ymin = gap - SE.sim, ymax = gap + SE.sim), width = 0.2, color = "steelblue") +
+  
+  # Maximum Gap
+  annotate("point", x = best_k_max_gap, y = gap_df$gap[best_k_max_gap], color = "grey35", size = 4) +
+  annotate("text", x = best_k_max_gap, y = gap_df$gap[best_k_max_gap] + 0.02, 
+           label = paste0("max Gap k=", best_k_max_gap), color = "grey35") +
+  
+  # SE rule
+  annotate("point", x = best_k_se, y = gap_df$gap[best_k_se], color = "grey35", size = 4) +
+  annotate("text", x = best_k_se, y = gap_df$gap[best_k_se] + 0.02, 
+           label = paste0("SE k=", best_k_se), color = "grey35") +
+  
+  xlab("Number of clusters k") +
+  ylab("Gap Statistic") +
+  ggtitle("Gap Statistic") +
+  theme_minimal()
+
+# Display all plots
+grid.arrange(p1, p2, p3, nrow = 3)
+
+#NbClust
+nb1= NbClust(sample, distance = "euclidean", 
+               min.nc = 2, max.nc = 10, 
+               method = "ward.D2", index = "all")
+```
+
+
+```{r Optimal number of clusters - k-means method}
+p4 <- fviz_nbclust(sample, kmeans, method = "wss") + 
+  ggtitle("Elbow Method")
+
+# Silhouette Method
+p5 <- fviz_nbclust(sample, kmeans, method = "silhouette") + 
+  ggtitle("Silhouette Method")
+
+# Gap Statistic 
+gap_stat <- clusGap(sample, FUN = kmeans, nstart = 25, K.max = 10, B = 100)
+gap_df <- as.data.frame(gap_stat$Tab)
+gap_df$k <- 1:nrow(gap_df)
+
+# Finding the optimal k
+best_k_max_gap <- which.max(gap_df$gap)  # maximum Gap
+k_se_candidates <- which(gap_df$gap >= c(gap_df$gap[-1] - gap_df$SE.sim[-1], NA))
+if (length(k_se_candidates) > 0) {
+  best_k_se <- min(k_se_candidates)
+} else {
+  best_k_se <- NA 
+  warning("No k found for the 1-SE rule (Gap keeps increasing)")
+}
+
+
+cat("Optimal k (max Gap) =", best_k_max_gap, "\n")
+cat("Optimal k (SE rule) =", best_k_se, "\n")
+p6 <- ggplot(gap_df, aes(x = k, y = gap)) +
+  geom_line(color = "steelblue") +
+  geom_point(size = 3, color = "steelblue") +
+  geom_errorbar(aes(ymin = gap - SE.sim, ymax = gap + SE.sim), width = 0.2, color = "steelblue") +
+  
+  # Maximum Gap
+  annotate("point", x = best_k_max_gap, y = gap_df$gap[best_k_max_gap], color = "grey35", size = 4) +
+  annotate("text", x = best_k_max_gap, y = gap_df$gap[best_k_max_gap] + 0.02, 
+           label = paste0("max Gap k=", best_k_max_gap), color = "grey35") +
+  
+  # SE rule
+  annotate("point", x = best_k_se, y = gap_df$gap[best_k_se], color = "grey35", size = 4) +
+  annotate("text", x = best_k_se, y = gap_df$gap[best_k_se] + 0.02, 
+           label = paste0("SE k=", best_k_se), color = "grey35") +
+  
+  xlab("Number of clusters k") +
+  ylab("Gap Statistic") +
+  ggtitle("Gap Statistic") +
+  theme_minimal()
+
+# Display all plots
+grid.arrange(p4, p5, p6, nrow = 3)
+
+
+#NbClust
+nb2= NbClust(sample, distance = "euclidean", 
+               min.nc = 2, max.nc = 10, 
+               method = "kmeans", index = "all")
+
+par(mfrow=c(2,3))
+grid.arrange(p1,p4,p2,p5,p3,p6,nrow=3,ncol=2)  
+table(nb1$Best.nc[1,])
+table(nb2$Best.nc[1,])
+```
+
+
+```{r Hierarchical analysis}
+hc <- hclust(dist(attention_cl), method = 'ward.D2') 
+par(mfrow=c(1,1))
+plot(hc, xlab = "", ylab = "", las = TRUE)
+clusters.hc <- cutree(hc, k = 4) 
+print(table(clusters.hc))
+
+# This one probably cannot be loaded
+fviz_dend(hc, 
+          k = 4,
+          show_labels = FALSE, 
+          rect = TRUE,
+          k_colors = col[c(1,3,4,6)],    
+          rect_border = TRUE)
+# on a sample
+fviz_dend(hclust(dist(sample),method="ward.D2"), 
+          k = 4,
+          show_labels = FALSE, 
+          rect = TRUE,
+          k_colors = col[c(1,3,4,6)],    
+          rect_border = TRUE)
+
+    
+attention_cl_hc=cbind(attention_cl,cluster_hc=clusters.hc)
+
+means_hc=attention_cl_hc %>%
+  group_by(cluster_hc) %>%
+  summarise(across(everything(), mean))
+
+means_hc_long <- means_hc %>%
+  pivot_longer(cols = -cluster_hc, names_to = "Variable", values_to = "Mean")
+
+ggplot(means_hc_long, aes(x = Variable, y = Mean, group = cluster_hc, color = as.factor(cluster_hc))) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  theme_minimal() +
+  labs(title = "Cluster characteristics (Hierarchical method)",
+       x = "Normalized variables",
+       y = "Mean value",
+       color = "Cluster") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))+
+  scale_color_manual(values = col[c(1, 3, 4, 6)])
+```
+
+```{r K-means analysis}
+set.seed(123)
+attention_km=kmeans(attention_cl,centers=4,nstart=25)
+table(attention_km$cluster)
+
+
+p <- fviz_cluster(attention_km, data = attention_cl,
+                  geom = "point",      
+                  ellipse.type = "convex", 
+                  ggtheme = theme_minimal(),
+                  pointsize = 1.5,
+                  palette = col[c(1, 3, 4, 6)])
+ggplotly(p)
+
+
+attention_cl_km=cbind(attention_cl,cluster_km=attention_km$cluster)
+clusters_km=attention_cl_km$cluster_km
+
+means_km = attention_cl_km %>%
+  group_by(cluster_km) %>%
+  summarise(across(everything(), mean))
+
+means_km_long <- means_km %>%
+  pivot_longer(cols = -cluster_km, names_to = "Variable", values_to = "Mean")
+
+ggplot(means_km_long, aes(x = Variable, y = Mean, group = cluster_km, color = as.factor(cluster_km))) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  theme_minimal() +
+  labs(title = "Cluster characteristics (K-means method)",
+       x = "Normalized variables",
+       y = "Mean value",
+       color = "Cluster") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))+
+          scale_color_manual(values = col[c(1, 3, 4, 6)]) 
+```
+
+```{r Simple tree}
+attention_cl_hc$cluster_hc = as.factor(attention_cl_hc$cluster_hc)
+
+set.seed(123)
+index <- createDataPartition(attention_cl_hc$cluster_hc, p = 0.75, list = FALSE)
+
+train <- attention_cl_hc[index, ]
+test  <- attention_cl_hc[-index, ]
+y_test <- test$cluster_hc
+X_test <- test[, colnames(test) != "cluster_hc"] 
+
+tree_model <- rpart(
+  cluster_hc ~ .,
+  data = train,
+  method = "class",
+  control = rpart.control(
+    cp = 0.01,      # smaller => larger tree; RSS reduction
+    minsplit = 20
+  )
+)
+
+ rpart.plot(
+  tree_model,
+  type = 2,
+  extra = 101,
+  fallen.leaves = TRUE,
+  tweak = 1.1,
+  box.palette = as.list(adjustcolor(col[c(1,3,4,6)],alpha.f = 0.7))
+)
+```
+
+```{r Interactive tree}
+# Basic classification tree
+res <- rpart(cluster_hc~., data=attention_cl_hc)
+visTree(res, data = attention_cl_hc, main = "Decision tree")
+# Complex tree
+res <- rpart(cluster_hc~., data = attention_cl_hc, control = rpart.control(cp = 0.00005))
+visTree(res, data = attention_cl_hc, nodesPopSize = TRUE, minNodeSize = 10, 
+  maxNodeSize = 30, height = "800px")
+
+res <- rpart(cluster_hc~., data = attention_cl_hc, control = rpart.control(cp = 0.005))
+
+# fallen leaves + align edges label & size
+visTree(res, fallenLeaves = TRUE, height = "500px", 
+ edgesFontAlign = "middle", edgesFontSize = 20)
+```
